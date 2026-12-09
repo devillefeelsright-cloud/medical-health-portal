@@ -707,15 +707,24 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
 
     // ---------------- Profile Storage & UI ----------------
     function loadProfilesFromStorage() {
+      // Always keep all three built-in demo profiles available. Merge saved
+      // edits into each matching profile instead of allowing stale browser
+      // storage to hide a profile.
+      const merged = JSON.parse(JSON.stringify(DEFAULT_PROFILES));
       try {
-        const saved = localStorage.getItem('lifelink_profiles_v1');
-        if (saved) {
-          return { ...DEFAULT_PROFILES, ...JSON.parse(saved) };
+        const raw = localStorage.getItem('lifelink_profiles_v1');
+        if (raw) {
+          const saved = JSON.parse(raw);
+          for (const id of Object.keys(DEFAULT_PROFILES)) {
+            if (saved && saved[id] && typeof saved[id] === 'object') {
+              merged[id] = { ...merged[id], ...saved[id], id };
+            }
+          }
         }
       } catch (e) {
-        console.error(e);
+        console.warn('Saved profiles could not be loaded; using demo defaults.', e);
       }
-      return JSON.parse(JSON.stringify(DEFAULT_PROFILES));
+      return merged;
     }
 
     function saveProfilesToStorage() {
