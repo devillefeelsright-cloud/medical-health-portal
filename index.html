@@ -703,27 +703,7 @@ void publishLifeLinkVitals(float hr, float spo2, const String& state) {
       if (label) label.textContent = qrTargetUrl;
     }
 
-    // ---------------- Initialization ----------------
-    window.addEventListener('DOMContentLoaded', () => {
-      renderProfileTabs();
-      selectProfile(activeProfileId, false);
-      renderQrCode(qrTargetUrl);
-      document.getElementById('customQrUrlInput').value = qrTargetUrl;
-      document.getElementById('headerQrUrl').textContent = qrTargetUrl;
-      document.getElementById('qrUrlLabel').textContent = qrTargetUrl;
-
-      // Start live ECG animation & simulated heartbeat pulse
-      startEcgLoop();
-      setInterval(simulationTick, 1000);
-
-      // Automatically connect to ntfy.sh SOS stream for your ESP32 topic
-      connectNtfyStream();
-
-      // If opened from http://192.168.137.1:8000, auto-enable local API polling
-      if (window.location.port === '8000' || window.location.hostname === '192.168.137.1') {
-        toggleApiPolling(true);
-      }
-    });
+    // Initialization is performed once in the final DOMContentLoaded handler below.
 
     // ---------------- Profile Storage & UI ----------------
     function loadProfilesFromStorage() {
