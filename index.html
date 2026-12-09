@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LIFELINK+ | Emergency Medical Portal & Live IoT Telemetry</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <!-- QRCode.js for crisp client-side QR rendering matching the OLED -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            void: '#090d16',
+            panel: '#111827',
+            panelLight: '#1e293b',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      70% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+    .pulse-ring::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      border: 2px solid currentColor;
+      animation: pulseRing 1.6s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+    @keyframes sosFlash {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); border-color: rgba(239, 68, 68, 0.9); }
+      50% { box-shadow: 0 0 28px 4px rgba(239, 68, 68, 0.35); border-color: rgba(252, 165, 165, 1); }
+    }
+    .sos-active-card {
+      animation: sosFlash 1.4s infinite;
+    }
+    /* Custom thin scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #090d16; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Toast Notification Banner (Replaces alert()) -->
+  <div id="toastBox" class="fixed bottom-4 right-4 z-50 hidden max-w-sm bg-slate-800 border border-slate-700 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 transition-all duration-300">
+    <span id="toastIcon" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+    <p id="toastMsg" class="text-sm font-medium"></p>
+  </div>
+
+  <!-- CRITICAL SOS EMERGENCY BANNER (Auto-triggers on DANGER or ntfy SOS) -->
+  <div id="sosBanner" class="hidden bg-red-600/95 border-b-2 border-red-400 text-white px-4 py-3.5 shadow-lg shadow-red-950/60 sticky top-0 z-40 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="relative w-10 h-10 rounded-full bg-white/20 flex items-center justify-center shrink-0 pulse-ring text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono font-bold uppercase tracking-wider bg-black/30 px-2 py-0.5 rounded">CRITICAL SOS ALERT</span>
+            <span id="sosSourceBadge" class="text-xs font-mono text-red-100">LIVE TELEMETRY</span>
+          </div>
+          <p id="sosBannerText" class="text-sm sm:text-base font-bold mt-0.5">
+            Abnormal Vitals Detected! Immediate Responder Attention Required.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 w-full sm:w-auto">
+        <div class="flex flex-col sm:items-end gap-1">
+          <span id="sosIceNumber" class="text-xs font-mono font-bold text-white">ICE: +91 90043 76380</span>
+          <a id="sosCallBtn" href="tel:+919004376380" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 bg-white text-red-700 hover:bg-red-50 font-bold text-sm px-4 py-2 rounded-xl shadow transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M2 3a1 1 0 011-1h2.153a1 1 0 01.986.836l.74 4.435a1 1 0 01-.54 1.06l-1.548.773a11.037 11.037 0 006.105 6.105l.774-1.548a1 1 0 011.059-.54l4.435.74a1 1 0 01.836.986V17a1 1 0 01-1 1h-2C7.82 18 2 12.18 2 5V3z"/></svg>
+          Call ICE Contact
+          </a>
+        </div>
+        <button onclick="dismissSosBanner()" class="px-3 py-2 rounded-xl bg-red-800/70 hover:bg-red-800 text-xs font-semibold text-red-100 transition">
+          Acknowledge
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP HEADER & CONNECTION BAR -->
+  <header class="border-b border-slate-800/90 bg-panel/80 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <!-- Brand -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h3.5l2.5-6 4 12 2.5-6H21"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">LIFELINK<span class="text-emerald-400">+</span></h1>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">ESP32-IoT</span>
+            </div>
+            <p class="text-xs text-slate-400">Emergency Responder Portal & Live Vitals Telemetry</p>
+          </div>
+        </div>
+
+        <!-- Mobile Setup Button -->
+        <button onclick="openSetupModal()" class="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+          QR & Server Setup
+        </button>
+      </div>
+
+      <!-- Hardware & Cloud Link Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Web Serial Connect -->
+        <button id="serialBtn" onclick="toggleWebSerial()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition">
+          <span id="serialDot" class="w-2 h-2 rounded-full bg-emerald-200"></span>
+          <span id="serialBtnText">Connect ESP32 (USB Serial)</span>
+        </button>
+
+        <!-- ntfy.sh Live SOS Stream Status -->
+        <button id="ntfyBtn" onclick="toggleNtfyStream()" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition" title="Listens to ntfy.sh/lifelink-plus-sos-948271">
+          <span id="ntfyDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="ntfyText">ntfy SOS: Connecting...</span>
+        </button>
+
+        <!-- Localhost API Poll Toggle -->
+        <button id="apiPollBtn" onclick="toggleApiPolling()" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition" title="Polls /api/vitals when hosted on 192.168.137.1:8000">
+          <span id="apiDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="apiText">PC Server Poll: Off</span>
+        </button>
+
+        <!-- QR & Server Setup Modal Trigger (Desktop) -->
+        <button onclick="openSetupModal()" class="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+          QR & PC Host Setup
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- 1. TEAM / PATIENT PROFILE SELECTOR (Hassan, Naksh, Anshuman) -->
+    <section aria-label="Patient Profiles">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+        <div>
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Registered Wearers & Medical Records</h2>
+          <p class="text-xs text-slate-500">Select a patient profile listed on the LIFELINK+ OLED QR Portal to inspect records or sync to wearable</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono text-slate-400 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-lg">
+            QR Target: <span id="headerQrUrl" class="text-emerald-400">http://192.168.137.1:8000</span>
+          </span>
+        </div>
+      </div>
+
+      <div id="profileTabsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <!-- Populated dynamically by JS for Hassan, Naksh, Anshuman -->
+      </div>
+    </section>
+
+    <!-- 2. LIVE VITALS TELEMETRY ROW -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Heart Rate Card -->
+      <div id="hrCard" class="lg:col-span-5 bg-panel border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-xl transition-all">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Heart Rate (MAX30100)</span>
+              <span id="beatIndicator" class="w-2.5 h-2.5 rounded-full bg-rose-500/30 transition-transform duration-150"></span>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span id="hrValue" class="text-5xl sm:text-6xl font-extrabold font-mono tracking-tight text-white">74</span>
+              <span class="text-base font-semibold text-slate-400">BPM</span>
+            </div>
+          </div>
+          <span id="vitalStateBadge" class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            NORMAL
+          </span>
+        </div>
+
+        <!-- Live ECG / Pulse Sparkline Canvas -->
+        <div class="mt-4 bg-void/80 border border-slate-800/80 rounded-xl p-2 relative overflow-hidden">
+          <canvas id="ecgCanvas" class="w-full h-24 block"></canvas>
+          <span class="absolute bottom-2 right-3 text-[10px] font-mono text-slate-500">LIVE PPG / WAVEFORM</span>
+        </div>
+      </div>
+
+      <!-- SpO2 Card -->
+      <div id="spo2Card" class="lg:col-span-4 bg-panel border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-xl transition-all">
+        <div class="flex items-start justify-between">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Blood Oxygen (SpO₂)</span>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span id="spo2Value" class="text-5xl sm:text-6xl font-extrabold font-mono tracking-tight text-white">98</span>
+              <span class="text-xl font-semibold text-slate-400">%</span>
+            </div>
+          </div>
+          <div class="w-11 h-11 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 font-mono font-bold text-sm">
+            O₂
+          </div>
+        </div>
+
+        <!-- Oxygen Saturation Progress Bar -->
+        <div class="mt-5 space-y-2">
+          <div class="flex justify-between text-xs font-mono text-slate-400">
+            <span>Hypoxia &lt;90%</span>
+            <span>Optimal 95–100%</span>
+          </div>
+          <div class="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden p-0.5">
+            <div id="spo2Bar" class="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-500" style="width: 98%;"></div>
+          </div>
+          <p id="telemetrySourceNote" class="text-xs text-slate-500 pt-1">
+            Source: Interactive Demo Simulator (Connect ESP32 via USB or Wi-Fi)
+          </p>
+        </div>
+      </div>
+
+      <!-- Simulator & Remote OLED Screen Control Card -->
+      <div class="lg:col-span-3 bg-panel border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-xl">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Firmware & Test Controls</span>
+          <p class="text-xs text-slate-500 mt-1">Simulate vital states or switch the ESP32 SSD1306 OLED screen remotely.</p>
+
+          <!-- Vital State Simulator Buttons -->
+          <div class="mt-3 space-y-1.5">
+            <label class="text-[11px] font-mono text-slate-400 uppercase">Vital State Mode</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button onclick="setSimState('NORMAL')" class="py-2 px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition">
+                Normal
+              </button>
+              <button onclick="setSimState('EXERCISE')" class="py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition">
+                Exercise
+              </button>
+              <button onclick="setSimState('DANGER')" class="py-2 px-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition">
+                Danger
+              </button>
+            </div>
+          </div>
+
+          <!-- Remote OLED Screen Switcher (Sends v/i/q/w over Web Serial) -->
+          <div class="mt-4 space-y-1.5">
+            <label class="text-[11px] font-mono text-slate-400 uppercase">ESP32 OLED Screen</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="sendSerialCommand('v')" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-medium transition">
+                [v] Live Vitals
+              </button>
+              <button onclick="sendSerialCommand('i')" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-medium transition">
+                [i] Medical ID
+              </button>
+              <button onclick="sendSerialCommand('q')" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-medium transition">
+                [q] Responder
+              </button>
+              <button onclick="sendSerialCommand('w')" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-medium transition">
+                [w] QR Portal
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button onclick="sendSerialCommand('a')" class="mt-3 w-full py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-800 text-[11px] font-mono text-slate-400 hover:text-slate-200 border border-slate-800 transition">
+          Reset ESP32 to [a] AUTO Sensor
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. ACTIVE PATIENT EMERGENCY MEDICAL RECORD & ESP32 SYNC -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left: Emergency Responder ID & Clinical History -->
+      <div class="lg:col-span-8 bg-panel border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+          <div class="flex items-center gap-4">
+            <div id="patientAvatar" class="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/40 flex items-center justify-center text-xl font-extrabold text-emerald-300">
+              H
+            </div>
+            <div>
+              <div class="flex items-center gap-2.5">
+                <h2 id="patientNameHeading" class="text-2xl font-extrabold text-white">Hassan</h2>
+                <span id="patientBloodBadge" class="px-2.5 py-0.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono font-bold text-sm">
+                  O+
+                </span>
+              </div>
+              <p id="patientMetaSub" class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Age: 21 yrs • Weight: 68 kg • Wearable ID: LL-ESP32-01
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <a id="directIceCallBtn" href="tel:+919004376380" class="hidden inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-rose-950/40 transition">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M2 3a1 1 0 011-1h2.153a1 1 0 01.986.836l.74 4.435a1 1 0 01-.54 1.06l-1.548.773a11.037 11.037 0 006.105 6.105l.774-1.548a1 1 0 011.059-.54l4.435.74a1 1 0 01.836.986V17a1 1 0 01-1 1h-2C7.82 18 2 12.18 2 5V3z"/></svg>
+              Emergency Call (ICE)
+            </a>
+            <button onclick="toggleEditProfileModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition">
+              <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"/></svg>
+              Edit & Sync to ESP32
+            </button>
+          </div>
+        </div>
+
+        <!-- Critical Responder Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-void/70 border border-slate-800 rounded-xl p-4">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold">Allergies & Critical Notes</span>
+            <p id="patientNotesDisplay" class="text-sm sm:text-base font-semibold text-white mt-1.5">
+              No known allergies
+            </p>
+          </div>
+
+          <div class="bg-void/70 border border-slate-800 rounded-xl p-4">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-rose-400 font-bold">In Case of Emergency (ICE)</span>
+            <p id="patientIceDisplay" class="text-sm sm:text-base font-mono font-bold text-white mt-1.5">
+              Contact shown only during an active emergency
+            </p>
+            <p id="patientIceRelation" class="text-xs text-slate-400 mt-0.5">Emergency contact protected from normal dashboard view</p>
+          </div>
+
+          <div class="bg-void/70 border border-slate-800 rounded-xl p-4">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-sky-400 font-bold">Medical Conditions</span>
+            <p id="patientConditionsDisplay" class="text-sm text-slate-200 mt-1.5">
+              None reported • Normal resting sinus rhythm
+            </p>
+          </div>
+
+          <div class="bg-void/70 border border-slate-800 rounded-xl p-4">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold">Active Medications</span>
+            <p id="patientMedsDisplay" class="text-sm text-slate-200 mt-1.5">
+              None active
+            </p>
+          </div>
+        </div>
+
+        <!-- Clinical History & Checkup Log -->
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Recent Medical History & Screening Logs</h3>
+          <div id="patientHistoryList" class="space-y-2.5">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: OLED QR Code Mirror & Serial Console -->
+      <div class="lg:col-span-4 space-y-5">
+        <!-- Scannable QR Portal Card -->
+        <div class="bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="text-sm font-bold text-white">OLED QR Portal Mirror</h3>
+              <p class="text-xs text-slate-400">Matches the QR code shown on your ESP32 screen</p>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono text-[11px] font-semibold">V3 QR</span>
+          </div>
+
+          <div class="flex items-center gap-4 bg-void/80 border border-slate-800 rounded-xl p-3.5">
+            <div id="qrcodeCanvas" class="bg-white p-2 rounded-lg shrink-0"></div>
+            <div class="min-w-0 flex-1 space-y-1.5">
+              <p class="text-xs font-semibold text-slate-200">Scan with Smartphone</p>
+              <p id="qrUrlLabel" class="text-[11px] font-mono text-emerald-400 break-all">http://192.168.137.1:8000</p>
+              <button onclick="openSetupModal()" class="text-xs text-indigo-400 hover:text-indigo-300 font-semibold underline underline-offset-2">
+                Change PC IP / Host Guide →
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live ESP32 Serial Monitor Log -->
+        <div class="bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col">
+          <div class="flex items-center justify-between mb-2.5">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Live Telemetry & Serial Log</span>
+            <button onclick="clearSerialLog()" class="text-[11px] font-mono text-slate-500 hover:text-slate-300">Clear</button>
+          </div>
+          <div id="serialLogBox" class="bg-void border border-slate-800/90 rounded-xl p-3 h-48 overflow-y-auto font-mono text-[11px] text-slate-300 space-y-1">
+            <div class="text-slate-500">[SYSTEM] LIFELINK+ Portal initialized.</div>
+            <div class="text-slate-500">[INFO] Loaded profiles: Hassan, Naksh, Anshuman.</div>
+            <div class="text-emerald-400/90">[READY] Click "Connect ESP32 (USB Serial)" or host on 192.168.137.1:8000.</div>
+          </div>
+          <!-- Quick Serial Command Input -->
+          <form onsubmit="handleManualSerialSubmit(event)" class="mt-2.5 flex gap-2">
+            <input id="manualSerialInput" type="text" placeholder="Send cmd (e.g. s, t, v, w)..." class="flex-1 bg-void border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">
+              Send
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- EDIT & SYNC PROFILE MODAL -->
+  <div id="editProfileModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-panel border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-lg font-bold text-white">Edit Medical ID & Sync to ESP32</h3>
+        <button onclick="toggleEditProfileModal()" class="text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+
+      <form onsubmit="saveProfileChanges(event)" class="space-y-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-400 mb-1">Full Name</label>
+            <input id="editName" type="text" required class="w-full bg-void border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-400 mb-1">Blood Group</label>
+            <input id="editBlood" type="text" required class="w-full bg-void border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Allergies / Critical Medical Notes (Shown on OLED)</label>
+          <input id="editNotes" type="text" required class="w-full bg-void border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Emergency Contact Phone (ICE)</label>
+          <input id="editPhone" type="text" required class="w-full bg-void border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Medical Conditions</label>
+          <input id="editConditions" type="text" class="w-full bg-void border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Active Medications</label>
+          <input id="editMeds" type="text" class="w-full bg-void border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <!-- Generated ESP32 Flash Command Preview -->
+        <div class="bg-void border border-slate-800 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-mono text-slate-400">ESP32 Flash Sync Command:</span>
+            <button type="button" onclick="copyEspSetCommand()" class="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300">Copy Command</button>
+          </div>
+          <code id="espSetCmdPreview" class="text-xs font-mono text-amber-300 break-all block">set:Hassan|O+|No known allergies|+919820144210</code>
+        </div>
+
+        <div class="flex flex-wrap justify-end gap-2 pt-2">
+          <button type="button" onclick="toggleEditProfileModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow">
+            Save & Sync to ESP32 Flash
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR & LOCAL PC SERVER SETUP MODAL -->
+  <div id="setupModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-panel border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-lg font-bold text-white">Connect OLED QR Code (`192.168.137.1:8000`) to This Website</h3>
+          <p class="text-xs text-slate-400">Host this single HTML file on your PC hotspot so scanning the ESP32 OLED opens this portal</p>
+        </div>
+        <button onclick="closeSetupModal()" class="text-slate-400 hover:text-white p-1.5">✕</button>
+      </div>
+
+      <!-- Custom QR URL Tester -->
+      <div class="bg-void/80 border border-slate-800 rounded-xl p-4 space-y-2">
+        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">PC Hotspot URL (Matches `PC_WEBSITE_URL` in your ESP32 code)</label>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="customQrUrlInput" type="text" value="http://192.168.137.1:8000" class="flex-1 bg-panel border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-emerald-300 focus:outline-none focus:border-emerald-500" />
+          <button onclick="updateQrTargetUrl()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition">
+            Update QR Code
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 1: Zero-dependency Python Server -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-white">Step 1: Save this page as <code class="text-emerald-400">index.html</code> & run <code class="text-emerald-400">server.py</code></h4>
+          <button onclick="copyCodeBlock('pythonServerCode')" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-400 border border-slate-700">
+            Copy server.py
+          </button>
+        </div>
+        <p class="text-xs text-slate-400">Uses built-in Python 3 libraries (no <code class="font-mono">pip install</code> needed). Serves the website on port <code class="font-mono">8000</code> and provides <code class="font-mono">/api/vitals</code> for live Wi-Fi streaming from the ESP32.</p>
+        <pre id="pythonServerCode" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed">from http.server import HTTPServer, SimpleHTTPRequestHandler
+import json
+
+latest_vitals = {"hr": 74, "spo2": 98, "state": "NORMAL", "patient": "Hassan"}
+
+class LifeLinkHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/vitals":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(json.dumps(latest_vitals).encode())
+        else:
+            super().do_GET()
+
+    def do_POST(self):
+        if self.path == "/api/vitals":
+            length = int(self.headers.get("Content-Length", 0))
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            latest_vitals.update(data)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+print("LIFELINK+ Portal running at http://192.168.137.1:8000")
+HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
+      </div>
+
+      <!-- Step 2: Optional ESP32 Wi-Fi POST snippet -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-white">Step 2 (Optional): Stream Live Wi-Fi Vitals from ESP32 to Website</h4>
+          <button onclick="copyCodeBlock('espWifiSnippet')" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-indigo-400 border border-slate-700">
+            Copy C++ Snippet
+          </button>
+        </div>
+        <p class="text-xs text-slate-400">Your firmware already works out-of-the-box with <strong>Web Serial (USB)</strong> and <strong>ntfy.sh SOS</strong>. Add this function inside your 1-second report block in <code class="font-mono">loop()</code> to also stream continuous Wi-Fi vitals to the webpage:</p>
+        <pre id="espWifiSnippet" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-indigo-200 overflow-x-auto leading-relaxed">void postVitalsToWebsite() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.begin(String(PC_WEBSITE_URL) + "/api/vitals");
+  http.addHeader("Content-Type", "application/json");
+  String json = "{\"hr\":" + String(currentHR, 1) +
+                ",\"spo2\":" + String(currentSpO2, 1) +
+                ",\"state\":\"" + String(stateToString(currentState)) +
+                "\",\"patient\":\"" + profile.fullName + "\"}";
+  http.POST(json);
+  http.end();
+}</pre>
+      </div>
+
+      <div class="flex justify-end pt-2">
+        <button onclick="closeSetupModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------------- Default Patient Profiles (Hassan, Naksh, Anshuman) ----------------
+    const DEFAULT_PROFILES = {
+      hassan: {
+        id: 'hassan',
+        name: 'Hassan',
+        age: '21 yrs',
+        weight: '68 kg',
+        deviceId: 'LL-ESP32-01',
+        bloodGroup: 'O+',
+        notes: 'No known allergies',
+        emergencyPhone: '+91 90043 76380',
+        iceRelation: 'Primary Guardian • Mumbai',
+        conditions: 'None reported • Normal resting sinus rhythm',
+        medications: 'None active',
+        history: [
+          { date: '2026-11-18', title: 'Annual Cardiovascular & SpO2 Baseline', summary: 'Resting HR 72 bpm, SpO2 99%, BP 118/76 mmHg. Cleared for athletics.' },
+          { date: '2026-08-04', title: 'Routine Hematology Panel', summary: 'Confirmed Blood Group O+, Hemoglobin 15.1 g/dL, normal glucose.' }
+        ]
+      },
+      naksh: {
+        id: 'naksh',
+        name: 'Naksh',
+        age: '20 yrs',
+        weight: '64 kg',
+        deviceId: 'LL-ESP32-02',
+        bloodGroup: 'B+',
+        notes: 'Mild dust allergy; carries Salbutamol inhaler',
+        emergencyPhone: '+91 98201 55321',
+        iceRelation: 'Emergency Family Contact • Navi Mumbai',
+        conditions: 'Mild exercise-induced bronchospasm (well controlled)',
+        medications: 'Salbutamol 100mcg PRN (Rescue Inhaler)',
+        history: [
+          { date: '2026-11-10', title: 'Pulmonary Function & Pulse Oximetry Check', summary: 'Baseline SpO2 98%, peak flow normal. Advised carrying rescue inhaler during intense cardio.' },
+          { date: '2026-06-22', title: 'Allergy Screening', summary: 'Sensitized to house dust mites; no food or drug allergies.' }
+        ]
+      },
+      anshuman: {
+        id: 'anshuman',
+        name: 'Anshuman',
+        age: '21 yrs',
+        weight: '72 kg',
+        deviceId: 'LL-ESP32-03',
+        bloodGroup: 'A+',
+        notes: 'ALLERGY: Penicillin / Amoxicillin (Avoid beta-lactams)',
+        emergencyPhone: '+91 98201 66432',
+        iceRelation: 'Primary Emergency Contact • Mumbai',
+        conditions: 'Penicillin hypersensitivity • Normal cardiac profile',
+        medications: 'Cetirizine 10mg PRN',
+        history: [
+          { date: '2026-11-24', title: 'Emergency Responder ID Verification', summary: 'Penicillin allergy flagged for first responders. Resting HR 76 bpm, SpO2 98%.' },
+          { date: '2026-07-15', title: 'General Physical & ECG', summary: '12-lead ECG normal sinus rhythm; no structural abnormalities.' }
+        ]
+      }
+    };
+
+    // ---------------- Application State ----------------
+    let profiles = loadProfilesFromStorage();
+    let activeProfileId = localStorage.getItem('lifelink_active_profile') || 'hassan';
+    let qrTargetUrl = localStorage.getItem('lifelink_qr_url') || 'http://192.168.137.1:8000';
+
+    let currentHR = 74;
+    let currentSpO2 = 98;
+    let currentVitalState = 'NORMAL';
+    let telemetryMode = 'SIM'; // 'SIM' | 'SERIAL' | 'API' | 'NTFY'
+
+    // Web Serial state
+    let serialPort = null;
+    let serialReader = null;
+    let serialWriter = null;
+    let keepReadingSerial = false;
+
+    // ntfy SSE & API polling state
+    let ntfyEventSource = null;
+    let apiPollInterval = null;
+
+    // ECG Waveform buffer
+    const ecgPoints = new Array(90).fill(0);
+    let ecgPhase = 0;
+
+    // ---------------- Initialization ----------------
+    window.addEventListener('DOMContentLoaded', () => {
+      renderProfileTabs();
+      selectProfile(activeProfileId, false);
+      renderQrCode(qrTargetUrl);
+      document.getElementById('customQrUrlInput').value = qrTargetUrl;
+      document.getElementById('headerQrUrl').textContent = qrTargetUrl;
+      document.getElementById('qrUrlLabel').textContent = qrTargetUrl;
+
+      // Start live ECG animation & simulated heartbeat pulse
+      startEcgLoop();
+      setInterval(simulationTick, 1000);
+
+      // Automatically connect to ntfy.sh SOS stream for your ESP32 topic
+      connectNtfyStream();
+
+      // If opened from http://192.168.137.1:8000, auto-enable local API polling
+      if (window.location.port === '8000' || window.location.hostname === '192.168.137.1') {
+        toggleApiPolling(true);
+      }
+    });
+
+    // ---------------- Profile Storage & UI ----------------
+    function loadProfilesFromStorage() {
+      try {
+        const saved = localStorage.getItem('lifelink_profiles_v1');
+        if (saved) {
+          return { ...DEFAULT_PROFILES, ...JSON.parse(saved) };
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_PROFILES));
+    }
+
+    function saveProfilesToStorage() {
+      localStorage.setItem('lifelink_profiles_v1', JSON.stringify(profiles));
+    }
+
+    function renderProfileTabs() {
+      const container = document.getElementById('profileTabsContainer');
+      container.innerHTML = '';
+
+      Object.values(profiles).forEach((p) => {
+        const isSelected = p.id === activeProfileId;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.onclick = () => selectProfile(p.id, true);
+        card.className = `text-left p-4 rounded-2xl border transition-all flex items-center justify-between ${
+          isSelected
+            ? 'bg-emerald-500/10 border-emerald-500/60 shadow-lg shadow-emerald-950/30'
+            : 'bg-panel hover:bg-panelLight/70 border-slate-800'
+        }`;
+
+        card.innerHTML = `
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
+              isSelected ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+            }">
+              ${p.name.charAt(0).toUpperCase()}
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white truncate">${p.name}</span>
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">${p.bloodGroup}</span>
+              </div>
+              <p class="text-xs text-slate-400 truncate mt-0.5">${p.notes}</p>
+            </div>
+          </div>
+          <span class="text-xs font-mono ${isSelected ? 'text-emerald-400 font-bold' : 'text-slate-600'} ml-2">
+            ${isSelected ? 'ACTIVE' : 'VIEW'}
+          </span>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function selectProfile(id, announce = true) {
+      if (!profiles[id]) return;
+      activeProfileId = id;
+      localStorage.setItem('lifelink_active_profile', id);
+      const p = profiles[id];
+
+      renderProfileTabs();
+
+      document.getElementById('patientAvatar').textContent = p.name.charAt(0).toUpperCase();
+      document.getElementById('patientNameHeading').textContent = p.name;
+      document.getElementById('patientBloodBadge').textContent = p.bloodGroup;
+      document.getElementById('patientMetaSub').textContent = `Age: ${p.age} • Weight: ${p.weight} • Wearable ID: ${p.deviceId}`;
+      document.getElementById('patientNotesDisplay').textContent = p.notes;
+      document.getElementById('patientIceDisplay').textContent = 'Contact shown only during an active emergency';
+      document.getElementById('patientIceRelation').textContent = p.iceRelation;
+      document.getElementById('patientConditionsDisplay').textContent = p.conditions;
+      document.getElementById('patientMedsDisplay').textContent = p.medications;
+
+      const cleanTel = p.emergencyPhone.replace(/\s+/g, '');
+      document.getElementById('directIceCallBtn').href = `tel:${cleanTel}`;
+      document.getElementById('sosCallBtn').href = `tel:${cleanTel}`;
+
+      // Render history list
+      const historyEl = document.getElementById('patientHistoryList');
+      historyEl.innerHTML = p.history.map(item => `
+        <div class="bg-void/60 border border-slate-800/90 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p class="text-sm font-semibold text-slate-200">${item.title}</p>
+            <p class="text-xs text-slate-400 mt-0.5">${item.summary}</p>
+          </div>
+          <span class="text-[11px] font-mono text-slate-500 shrink-0 bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-800">${item.date}</span>
+        </div>
+      `).join('');
+
+      if (announce) {
+        appendSerialLog(`[PROFILE] Switched active medical record to ${p.name} (${p.bloodGroup}).`);
+      }
+    }
+
+    // ---------------- Edit Profile & Sync to ESP32 Flash ----------------
+    function toggleEditProfileModal() {
+      const modal = document.getElementById('editProfileModal');
+      const isHidden = modal.classList.contains('hidden');
+      if (isHidden) {
+        const p = profiles[activeProfileId];
+        document.getElementById('editName').value = p.name;
+        document.getElementById('editBlood').value = p.bloodGroup;
+        document.getElementById('editNotes').value = p.notes;
+        document.getElementById('editPhone').value = p.emergencyPhone;
+        document.getElementById('editConditions').value = p.conditions;
+        document.getElementById('editMeds').value = p.medications;
+        updateEspSetCommandPreview();
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+      }
+    }
+
+    function updateEspSetCommandPreview() {
+      const name = document.getElementById('editName').value.trim() || 'Patient';
+      const blood = document.getElementById('editBlood').value.trim() || 'O+';
+      const notes = document.getElementById('editNotes').value.trim() || 'None';
+      const phone = document.getElementById('editPhone').value.trim().replace(/\s+/g, '') || '+910000000000';
+      document.getElementById('espSetCmdPreview').textContent = `set:${name}|${blood}|${notes}|${phone}`;
+    }
+
+    ['editName', 'editBlood', 'editNotes', 'editPhone'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', updateEspSetCommandPreview);
+    });
+
+    async function saveProfileChanges(e) {
+      e.preventDefault();
+      const p = profiles[activeProfileId];
+      p.name = document.getElementById('editName').value.trim();
+      p.bloodGroup = document.getElementById('editBlood').value.trim();
+      p.notes = document.getElementById('editNotes').value.trim();
+      p.emergencyPhone = document.getElementById('editPhone').value.trim();
+      p.conditions = document.getElementById('editConditions').value.trim();
+      p.medications = document.getElementById('editMeds').value.trim();
+
+      saveProfilesToStorage();
+      selectProfile(activeProfileId, false);
+      toggleEditProfileModal();
+
+      const cleanPhone = p.emergencyPhone.replace(/\s+/g, '');
+      const cmd = `set:${p.name}|${p.bloodGroup}|${p.notes}|${cleanPhone}`;
+
+      if (serialWriter) {
+        await sendSerialCommand(cmd);
+        showToast(`Saved & synced ${p.name}'s ID to ESP32 flash!`, 'emerald');
+      } else {
+        showToast(`Saved ${p.name}'s record! Connect USB Serial to push to ESP32.`, 'amber');
+        appendSerialLog(`[SYNC READY] Connect USB Serial to send: ${cmd}`);
+      }
+    }
+
+    function copyEspSetCommand() {
+      const text = document.getElementById('espSetCmdPreview').textContent;
+      copyTextFallback(text, 'Copied ESP32 set: command!');
+    }
+
+    // ---------------- Vitals & State Rendering ----------------
+    function updateVitalsUI(hr, spo2, state, sourceLabel) {
+      currentHR = Math.round(hr);
+      currentSpO2 = Math.round(spo2);
+      currentVitalState = state || evaluateVitalState(currentHR, currentSpO2);
+
+      document.getElementById('hrValue').textContent = currentHR > 0 ? currentHR : '--';
+      document.getElementById('spo2Value').textContent = currentSpO2 > 0 ? currentSpO2 : '--';
+
+      const spo2Pct = Math.max(0, Math.min(100, currentSpO2));
+      const spo2Bar = document.getElementById('spo2Bar');
+      spo2Bar.style.width = `${spo2Pct}%`;
+
+      const badge = document.getElementById('vitalStateBadge');
+      const hrCard = document.getElementById('hrCard');
+      const spo2Card = document.getElementById('spo2Card');
+
+      hrCard.classList.remove('sos-active-card', 'border-red-500', 'border-amber-500/60');
+      spo2Card.classList.remove('sos-active-card', 'border-red-500', 'border-amber-500/60');
+
+      if (currentVitalState === 'DANGER') {
+        badge.textContent = 'DANGER • SOS';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-mono font-bold bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse';
+        spo2Bar.className = 'h-full rounded-full bg-red-500 transition-all duration-500';
+        hrCard.classList.add('sos-active-card');
+        spo2Card.classList.add('sos-active-card');
+        triggerSosBanner(`${profiles[activeProfileId].name}: HR ${currentHR} bpm | SpO2 ${currentSpO2}%`, sourceLabel);
+      } else if (currentVitalState === 'EXERCISE') {
+        badge.textContent = 'EXERCISE';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        spo2Bar.className = 'h-full rounded-full bg-amber-400 transition-all duration-500';
+        hrCard.classList.add('border-amber-500/60');
+      } else {
+        badge.textContent = 'NORMAL';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        spo2Bar.className = 'h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-500';
+      }
+
+      if (sourceLabel) {
+        document.getElementById('telemetrySourceNote').textContent = `Source: ${sourceLabel}`;
+      }
+
+      // Pulse beat indicator
+      const beatDot = document.getElementById('beatIndicator');
+      beatDot.classList.remove('bg-rose-500/30');
+      beatDot.classList.add('bg-rose-500', 'scale-150');
+      setTimeout(() => {
+        beatDot.classList.remove('bg-rose-500', 'scale-150');
+        beatDot.classList.add('bg-rose-500/30');
+      }, 180);
+    }
+
+    function evaluateVitalState(hr, spo2) {
+      if (hr <= 0 || spo2 <= 0) return 'NORMAL';
+      if (spo2 < 90 || hr > 165 || hr < 42) return 'DANGER';
+      if (hr >= 105 && hr <= 165 && spo2 >= 92) return 'EXERCISE';
+      return 'NORMAL';
+    }
+
+    function triggerSosBanner(detailText, source) {
+      const banner = document.getElementById('sosBanner');
+      document.getElementById('sosBannerText').textContent = `CRITICAL VITALS DETECTED — ${detailText}`;
+      document.getElementById('sosSourceBadge').textContent = source || 'ESP32 ALERT';
+      const activeProfile = profiles[activeProfileId];
+      const icePhone = activeProfile?.emergencyPhone || '+91 90043 76380';
+      document.getElementById('sosIceNumber').textContent = `ICE: ${icePhone}`;
+      document.getElementById('sosCallBtn').href = `tel:${icePhone.replace(/\\s+/g, '')}`;
+      banner.classList.remove('hidden');
+    }
+
+    function dismissSosBanner() {
+      document.getElementById('sosBanner').classList.add('hidden');
+    }
+
+    // ---------------- Interactive Demo Simulator ----------------
+    function setSimState(mode) {
+      telemetryMode = 'SIM';
+      if (mode === 'NORMAL') {
+        updateVitalsUI(74, 98, 'NORMAL', 'Demo Simulator (Normal Resting)');
+        sendSerialCommand('n');
+      } else if (mode === 'EXERCISE') {
+        updateVitalsUI(132, 96, 'EXERCISE', 'Demo Simulator (Cardio Exercise)');
+        sendSerialCommand('e');
+      } else if (mode === 'DANGER') {
+        updateVitalsUI(172, 86, 'DANGER', 'Demo Simulator (Critical SOS Threshold)');
+        sendSerialCommand('d');
+      }
+    }
+
+    function simulationTick() {
+      if (telemetryMode !== 'SIM') return;
+      // Subtle realistic physiological jitter around current state
+      let baseHr = 74, baseSpo2 = 98;
+      if (currentVitalState === 'EXERCISE') { baseHr = 132; baseSpo2 = 96; }
+      if (currentVitalState === 'DANGER') { baseHr = 172; baseSpo2 = 86; }
+
+      const jitterHr = baseHr + Math.floor(Math.random() * 5) - 2;
+      const jitterSpo2 = Math.min(100, Math.max(75, baseSpo2 + (Math.random() > 0.7 ? (Math.random() > 0.5 ? 1 : -1) : 0)));
+      updateVitalsUI(jitterHr, jitterSpo2, currentVitalState, null);
+    }
+
+    // ---------------- Web Serial API (Direct USB Connection to ESP32) ----------------
+    async function toggleWebSerial() {
+      if (!('serial' in navigator)) {
+        showToast('Web Serial requires Chrome/Edge on Desktop. Use Wi-Fi or ntfy on mobile!', 'amber');
+        return;
+      }
+
+      if (serialPort) {
+        keepReadingSerial = false;
+        try {
+          if (serialReader) await serialReader.cancel();
+          if (serialWriter) serialWriter.releaseLock();
+          await serialPort.close();
+        } catch (err) {
+          console.warn(err);
+        }
+        serialPort = null;
+        serialReader = null;
+        serialWriter = null;
+        telemetryMode = 'SIM';
+        document.getElementById('serialBtnText').textContent = 'Connect ESP32 (USB Serial)';
+        document.getElementById('serialBtn').className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition';
+        appendSerialLog('[USB] Disconnected from ESP32.');
+        return;
+      }
+
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+        telemetryMode = 'SERIAL';
+
+        const textEncoder = new TextEncoderStream();
+        textEncoder.readable.pipeTo(serialPort.writable);
+        serialWriter = textEncoder.writable.getWriter();
+
+        document.getElementById('serialBtnText').textContent = 'ESP32 Connected (115200)';
+        document.getElementById('serialBtn').className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-teal-500/20 border border-teal-400/50 text-teal-200 text-xs font-bold shadow-sm transition';
+        showToast('Connected directly to ESP32 over USB Serial!', 'emerald');
+        appendSerialLog('[USB] Serial port opened at 115200 baud.');
+
+        readSerialLoop();
+      } catch (err) {
+        serialPort = null;
+        showToast('Serial connection cancelled or port busy.', 'amber');
+      }
+    }
+
+    async function readSerialLoop() {
+      keepReadingSerial = true;
+      const textDecoder = new TextDecoderStream();
+      serialPort.readable.pipeTo(textDecoder.writable);
+      serialReader = textDecoder.readable.getReader();
+      let buffer = '';
+
+      try {
+        while (keepReadingSerial) {
+          const { value, done } = await serialReader.read();
+          if (done) break;
+          if (value) {
+            buffer += value;
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop();
+            for (const line of lines) {
+              if (line.trim()) parseEsp32SerialLine(line.trim());
+            }
+          }
+        }
+      } catch (err) {
+        appendSerialLog(`[USB ERR] ${err.message}`);
+      } finally {
+        serialReader.releaseLock();
+      }
+    }
+
+    function parseEsp32SerialLine(line) {
+      appendSerialLog(line);
+      // Matches firmware output: "State: NORMAL | HR: 74.0 bpm | SpO2: 98.0 %"
+      const match = line.match(/State:\s*([A-Z]+)\s*\|\s*HR:\s*([\d.]+)\s*bpm\s*\|\s*SpO2:\s*([\d.]+)/i);
+      if (match) {
+        const state = match[1].toUpperCase();
+        const hr = parseFloat(match[2]);
+        const spo2 = parseFloat(match[3]);
+        updateVitalsUI(hr, spo2, state, 'ESP32 Live USB Serial (115200 baud)');
+      }
+    }
+
+    async function sendSerialCommand(cmd) {
+      if (!serialWriter) {
+        appendSerialLog(`[CMD QUEUED] "${cmd}" (Connect USB Serial to transmit to ESP32)`);
