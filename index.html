@@ -176,7 +176,10 @@
       </div>
 
       <div id="profileTabsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <!-- Populated dynamically by JS for Hassan, Naksh, Anshuman -->
+        <!-- Visible fallback cards; JavaScript replaces these with interactive profile cards. -->
+        <button type="button" onclick="if(window.selectProfile) selectProfile('hassan',true)" class="text-left p-4 rounded-2xl border border-emerald-500/60 bg-emerald-500/10 flex items-center justify-between"><span><strong class="block text-white">Hassan <span class="text-rose-300 text-xs">O+</span></strong><small class="text-slate-400">LL-ESP32-01</small></span><span class="text-xs text-emerald-400">DEMO</span></button>
+        <button type="button" onclick="if(window.selectProfile) selectProfile('naksh',true)" class="text-left p-4 rounded-2xl border border-slate-700 bg-panel flex items-center justify-between"><span><strong class="block text-white">Naksh <span class="text-rose-300 text-xs">B+</span></strong><small class="text-slate-400">LL-ESP32-02</small></span><span class="text-xs text-slate-400">DEMO</span></button>
+        <button type="button" onclick="if(window.selectProfile) selectProfile('anshuman',true)" class="text-left p-4 rounded-2xl border border-slate-700 bg-panel flex items-center justify-between"><span><strong class="block text-white">Anshuman <span class="text-rose-300 text-xs">A+</span></strong><small class="text-slate-400">LL-ESP32-03</small></span><span class="text-xs text-slate-400">DEMO</span></button>
       </div>
     </section>
 
@@ -1047,12 +1050,27 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
 
     function parseEsp32SerialLine(line) {
       appendSerialLog(line);
-      // Matches firmware output: "State: NORMAL | HR: 74.0 bpm | SpO2: 98.0 %"
-      const match = line.match(/State:\s*([A-Z]+)\s*\|\s*HR:\s*([\d.]+)\s*bpm\s*\|\s*SpO2:\s*([\d.]+)/i);
-      if (match) {
-        const state = match[1].toUpperCase();
-        const hr = parseFloat(match[2]);
-        const spo2 = parseFloat(match[3]);
+      // Accept JSON, labelled text, or CSV from common ESP32 sketches.
+      let hr = NaN, spo2 = NaN, state = '';
+      try {
+        const obj = JSON.parse(line);
+        hr = Number(obj.hr ?? obj.HR ?? obj.heartRate ?? obj.heart_rate);
+        spo2 = Number(obj.spo2 ?? obj.SpO2 ?? obj.oxygen);
+        state = String(obj.state ?? obj.State ?? '').toUpperCase();
+      } catch (_) {}
+      if (!Number.isFinite(hr) || !Number.isFinite(spo2)) {
+        const hrMatch = line.match(/(?:HR|heart\\s*rate|bpm)\\s*[:=,| ]+\\s*([\\d.]+)/i);
+        const oxMatch = line.match(/(?:SpO2|SpO₂|oxygen|O2)\\s*[:=,| ]+\\s*([\\d.]+)/i);
+        if (hrMatch && oxMatch) {
+          hr = Number(hrMatch[1]);
+          spo2 = Number(oxMatch[1]);
+        } else {
+          const csv = line.match(/^\\s*([\\d.]+)\\s*[,;]\\s*([\\d.]+)(?:\\s*[,;]\\s*([A-Z]+))?\\s*$/i);
+          if (csv) { hr = Number(csv[1]); spo2 = Number(csv[2]); state = String(csv[3] || '').toUpperCase(); }
+        }
+      }
+      if (Number.isFinite(hr) && Number.isFinite(spo2) && hr >= 0 && hr <= 250 && spo2 >= 0 && spo2 <= 100) {
+        if (!['NORMAL','EXERCISE','DANGER'].includes(state)) state = evaluateVitalState(hr, spo2);
         updateVitalsUI(hr, spo2, state, 'ESP32 Live USB Serial (115200 baud)');
       }
     }
