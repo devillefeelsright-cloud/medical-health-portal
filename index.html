@@ -138,9 +138,9 @@
         </button>
 
         <!-- ntfy.sh Live SOS Stream Status -->
-        <button id="ntfyBtn" onclick="toggleNtfyStream()" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition" title="Listens to ntfy.sh/lifelink-plus-sos-948271">
+        <button id="ntfyBtn" onclick="toggleNtfyStream()" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition" title="Connects to the LifeLink+ ESP32 Wi-Fi telemetry relay">
           <span id="ntfyDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
-          <span id="ntfyText">ntfy SOS: Connecting...</span>
+          <span id="ntfyText">ESP32 Wi-Fi: Connecting...</span>
         </button>
 
         <!-- Localhost API Poll Toggle -->
@@ -247,8 +247,7 @@
           <p class="text-xs text-slate-500 mt-1">Simulate vital states or switch the ESP32 SSD1306 OLED screen remotely.</p>
 
           <!-- Vital State Simulator Buttons -->
-          <div class="mt-3 space-y-1.5">
-            <label class="text-[11px] font-mono text-slate-400 uppercase">Vital State Mode</label>
+          <div class="mt-3 space-y-1.5">            <label class="text-[11px] font-mono text-slate-400 uppercase">Vital State Mode</label>
             <div class="grid grid-cols-3 gap-1.5">
               <button onclick="setSimState('NORMAL')" class="py-2 px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition">
                 Normal
@@ -497,8 +496,7 @@
           <h4 class="text-sm font-bold text-white">Step 1: Save this page as <code class="text-emerald-400">index.html</code> & run <code class="text-emerald-400">server.py</code></h4>
           <button onclick="copyCodeBlock('pythonServerCode')" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-400 border border-slate-700">
             Copy server.py
-          </button>
-        </div>
+          </button>        </div>
         <p class="text-xs text-slate-400">Uses built-in Python 3 libraries (no <code class="font-mono">pip install</code> needed). Serves the website on port <code class="font-mono">8000</code> and provides <code class="font-mono">/api/vitals</code> for live Wi-Fi streaming from the ESP32.</p>
         <pre id="pythonServerCode" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed">from http.server import HTTPServer, SimpleHTTPRequestHandler
 import json
@@ -540,18 +538,32 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
           </button>
         </div>
         <p class="text-xs text-slate-400">Your firmware already works out-of-the-box with <strong>Web Serial (USB)</strong> and <strong>ntfy.sh SOS</strong>. Add this function inside your 1-second report block in <code class="font-mono">loop()</code> to also stream continuous Wi-Fi vitals to the webpage:</p>
-        <pre id="espWifiSnippet" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-indigo-200 overflow-x-auto leading-relaxed">void postVitalsToWebsite() {
+        <pre id="espWifiSnippet" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-indigo-200 overflow-x-auto leading-relaxed">// Add these includes near the top of your ESP32 sketch:
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+
+const char* LIFELINK_TOPIC = "lifelink-plus-sos-948271";
+
+// Call this after your MAX30100 code has updated currentHR/currentSpO2.
+// Demo telemetry only: do not send real patient data through this public topic.
+void publishLifeLinkVitals(float hr, float spo2, const String& state) {
   if (WiFi.status() != WL_CONNECTED) return;
+  WiFiClientSecure client;
+  client.setInsecure(); // Demo only; use certificate validation for production.
   HTTPClient http;
-  http.begin(String(PC_WEBSITE_URL) + "/api/vitals");
+  if (!http.begin(client, String("https://ntfy.sh/") + LIFELINK_TOPIC)) return;
   http.addHeader("Content-Type", "application/json");
-  String json = "{\"hr\":" + String(currentHR, 1) +
-                ",\"spo2\":" + String(currentSpO2, 1) +
-                ",\"state\":\"" + String(stateToString(currentState)) +
-                "\",\"patient\":\"" + profile.fullName + "\"}";
-  http.POST(json);
+  String body = "{\\"hr\\":" + String(hr, 1) +
+                ",\\"spo2\\":" + String(spo2, 1) +
+                ",\\"state\\":\\"" + state + "\\"}";
+  http.POST(body);
   http.end();
-}</pre>
+}
+
+// In setup(), connect using your own Wi-Fi credentials:
+// WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+// In loop(), call publishLifeLinkVitals(currentHR, currentSpO2, "NORMAL")
+// after each fresh sensor reading (e.g. every 2-3 seconds).</pre>
       </div>
 
       <div class="flex justify-end pt-2">
@@ -619,7 +631,8 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
     // ---------------- Application State ----------------
     let profiles = loadProfilesFromStorage();
     let activeProfileId = localStorage.getItem('lifelink_active_profile') || 'hassan';
-    let qrTargetUrl = localStorage.getItem('lifelink_qr_url') || 'http://192.168.137.1:8000';
+    let qrTargetUrl = localStorage.getItem('lifelink_qr_url') || (window.location.origin + window.location.pathname);
+    if (window.location.protocol === 'https:' && /192\.168\.|localhost|127\.0\.0\.1/.test(qrTargetUrl)) { qrTargetUrl = window.location.origin + window.location.pathname; localStorage.setItem('lifelink_qr_url', qrTargetUrl); }
 
     let currentHR = 74;
     let currentSpO2 = 98;
@@ -654,7 +667,11 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
       }
 
       if (typeof QRCode === 'undefined') {
-        container.innerHTML = '<div class="w-36 h-36 flex items-center justify-center text-center text-xs text-slate-700 bg-white p-3">QR library did not load. Check your internet connection and refresh.</div>';
+        const img = document.createElement('img');
+        img.width = 144; img.height = 144; img.alt = 'LifeLink+ QR code';
+        img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=144x144&data=' + encodeURIComponent(value);
+        img.onerror = () => { container.textContent = 'QR service unavailable. Check your internet connection.'; };
+        container.appendChild(img);
         return;
       }
 
@@ -748,7 +765,6 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
             ? 'bg-emerald-500/10 border-emerald-500/60 shadow-lg shadow-emerald-950/30'
             : 'bg-panel hover:bg-panelLight/70 border-slate-800'
         }`;
-
         card.innerHTML = `
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
@@ -997,8 +1013,7 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
         document.getElementById('serialBtnText').textContent = 'Connect ESP32 (USB Serial)';
         document.getElementById('serialBtn').className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition';
         appendSerialLog('[USB] Disconnected from ESP32.');
-        return;
-      }
+        return;      }
 
       try {
         serialPort = await navigator.serial.requestPort();
@@ -1077,4 +1092,215 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
 
     async function sendSerialCommand(cmd) {
       if (!serialWriter) {
-        appendSerialLog(`[CMD QUEUED] "${cmd}" (Connect USB Serial to transmit to ESP32)`);
+        appendSerialLog('[CMD QUEUED] ' + cmd + ' (connect USB serial to transmit)');
+        return;
+      }
+      try {
+        await serialWriter.write(cmd + '\n');
+        appendSerialLog('[TX] ' + cmd);
+      } catch (err) {
+        appendSerialLog('[USB TX ERROR] ' + err.message);
+      }
+    }
+
+    // ---------------- Browser UI helpers ----------------
+    function appendSerialLog(message) {
+      const box = document.getElementById('serialLogBox');
+      if (!box) return;
+      const row = document.createElement('div');
+      row.textContent = '[' + new Date().toLocaleTimeString() + '] ' + String(message);
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+      while (box.children.length > 120) box.removeChild(box.firstChild);
+    }
+
+    function clearSerialLog() {
+      const box = document.getElementById('serialLogBox');
+      if (box) box.innerHTML = '';
+    }
+
+    function showToast(message, tone = 'emerald') {
+      let toast = document.getElementById('lifelinkToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'lifelinkToast';
+        toast.className = 'fixed bottom-5 right-5 z-[100] max-w-sm rounded-xl border px-4 py-3 text-sm shadow-2xl';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = message;
+      toast.style.background = '#111827';
+      toast.style.color = tone === 'amber' ? '#fbbf24' : '#a7f3d0';
+      toast.style.borderColor = tone === 'amber' ? '#92400e' : '#065f46';
+      toast.classList.remove('hidden');
+      clearTimeout(window.__lifelinkToastTimer);
+      window.__lifelinkToastTimer = setTimeout(() => toast.classList.add('hidden'), 4500);
+    }
+
+    async function copyTextFallback(value, successMessage) {
+      try {
+        await navigator.clipboard.writeText(String(value));
+        showToast(successMessage || 'Copied to clipboard.', 'emerald');
+      } catch (_) {
+        const area = document.createElement('textarea');
+        area.value = String(value);
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+        showToast(successMessage || 'Copied to clipboard.', 'emerald');
+      }
+    }
+
+    function copyCodeBlock(id) {
+      const el = document.getElementById(id);
+      if (el) copyTextFallback(el.textContent, 'Code copied.');
+    }
+
+    function openSetupModal() {
+      const modal = document.getElementById('setupModal');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeSetupModal() {
+      const modal = document.getElementById('setupModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function handleManualSerialSubmit(event) {
+      event.preventDefault();
+      const input = document.getElementById('manualSerialInput');
+      if (!input || !input.value.trim()) return;
+      sendSerialCommand(input.value.trim());
+      input.value = '';
+    }
+
+    function startEcgLoop() {
+      const canvas = document.getElementById('ecgCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      let phase = 0;
+      const draw = () => {
+        const w = canvas.width, h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        ctx.beginPath();
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2;
+        for (let x = 0; x < w; x++) {
+          const y = h / 2 + Math.sin((x + phase) * 0.045) * 5 +
+            (Math.abs(((x + phase) % 100) - 50) < 3 ? -18 : 0);
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        phase += 2;
+        requestAnimationFrame(draw);
+      };
+      requestAnimationFrame(draw);
+    }
+
+    // ---------------- ESP32 Wi-Fi telemetry via ntfy relay ----------------
+    const LIFELINK_TOPIC = 'lifelink-plus-sos-948271';
+    function setWifiButtonState(label, connected) {
+      const text = document.getElementById('ntfyText');
+      const dot = document.getElementById('ntfyDot');
+      if (text) text.textContent = label;
+      if (dot) dot.className = 'w-2 h-2 rounded-full ' + (connected ? 'bg-emerald-400' : 'bg-amber-400');
+    }
+
+    function connectNtfyStream() {
+      if (!('EventSource' in window)) {
+        setWifiButtonState('ESP32 Wi-Fi: Unsupported', false);
+        return;
+      }
+      if (ntfyEventSource) ntfyEventSource.close();
+      setWifiButtonState('ESP32 Wi-Fi: Connecting...', false);
+      ntfyEventSource = new EventSource('https://ntfy.sh/' + LIFELINK_TOPIC + '/sse');
+      ntfyEventSource.onopen = () => setWifiButtonState('ESP32 Wi-Fi: Listening', true);
+      ntfyEventSource.onerror = () => setWifiButtonState('ESP32 Wi-Fi: Reconnecting...', false);
+      ntfyEventSource.onmessage = (event) => {
+        try {
+          const envelope = JSON.parse(event.data);
+          if (envelope.event !== 'message' || !envelope.message) return;
+          let payload;
+          try { payload = JSON.parse(envelope.message); } catch (_) { return; }
+          const hr = Number(payload.hr ?? payload.HR ?? payload.heartRate);
+          const spo2 = Number(payload.spo2 ?? payload.SpO2 ?? payload.oxygen);
+          if (!Number.isFinite(hr) || !Number.isFinite(spo2) || hr < 0 || hr > 250 || spo2 < 0 || spo2 > 100) return;
+          telemetryMode = 'NTFY';
+          const state = ['NORMAL','EXERCISE','DANGER'].includes(String(payload.state).toUpperCase())
+            ? String(payload.state).toUpperCase() : evaluateVitalState(hr, spo2);
+          updateVitalsUI(hr, spo2, state, 'ESP32 Wi-Fi relay (ntfy)');
+          appendSerialLog('[Wi-Fi RX] HR ' + hr + ' bpm | SpO2 ' + spo2 + '%');
+        } catch (err) {
+          console.warn('Ignored malformed LifeLink+ Wi-Fi message', err);
+        }
+      };
+    }
+
+    function toggleNtfyStream() {
+      if (ntfyEventSource) {
+        ntfyEventSource.close();
+        ntfyEventSource = null;
+        if (telemetryMode === 'NTFY') telemetryMode = 'SIM';
+        setWifiButtonState('Connect ESP32 Wi-Fi', false);
+        appendSerialLog('[Wi-Fi] Relay listener stopped.');
+      } else {
+        connectNtfyStream();
+        appendSerialLog('[Wi-Fi] Listening for ESP32 telemetry. The ESP32 must publish JSON to the displayed topic.');
+      }
+    }
+
+    // Optional local PC API polling; works only when the Python server is running.
+    function toggleApiPolling(forceOn = false) {
+      const btnText = document.getElementById('apiText');
+      const dot = document.getElementById('apiDot');
+      if (apiPollInterval) {
+        clearInterval(apiPollInterval);
+        apiPollInterval = null;
+      }
+      if (!forceOn && btnText && btnText.textContent.includes('On')) {
+        if (btnText) btnText.textContent = 'PC Server Poll: Off';
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        return;
+      }
+      const poll = async () => {
+        try {
+          const response = await fetch('/api/vitals', { cache: 'no-store' });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const data = await response.json();
+          const hr = Number(data.hr), spo2 = Number(data.spo2);
+          if (Number.isFinite(hr) && Number.isFinite(spo2)) {
+            telemetryMode = 'API';
+            updateVitalsUI(hr, spo2, data.state || evaluateVitalState(hr, spo2), 'LifeLink+ PC server');
+          }
+          if (btnText) btnText.textContent = 'PC Server Poll: On';
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        } catch (_) {
+          if (btnText) btnText.textContent = 'PC Server Poll: Waiting';
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        }
+      };
+      poll();
+      apiPollInterval = setInterval(poll, 1500);
+    }
+
+    // Initialize visible UI after the document is ready.
+    window.addEventListener('DOMContentLoaded', () => {
+      const input = document.getElementById('customQrUrlInput');
+      if (input) input.value = qrTargetUrl;
+      const header = document.getElementById('headerQrUrl');
+      const label = document.getElementById('qrUrlLabel');
+      if (header) header.textContent = qrTargetUrl;
+      if (label) label.textContent = qrTargetUrl;
+      renderQrCode(qrTargetUrl);
+      renderProfileTabs();
+      selectProfile(activeProfileId, false);
+      startEcgLoop();
+      window.setInterval(simulationTick, 1000);
+      connectNtfyStream();
+      appendSerialLog('LifeLink+ dashboard ready. Three demo profiles loaded.');
+      if (window.location.port === '8000' || window.location.hostname === '192.168.137.1') toggleApiPolling(true);
+    });
+  </script>
+</body>
+</html>
