@@ -1050,7 +1050,7 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
 
     function parseEsp32SerialLine(line) {
       appendSerialLog(line);
-      // Accept JSON, labelled text, or CSV from common ESP32 sketches.
+      // Match the LifeLink+ firmware output plus common JSON and CSV formats.
       let hr = NaN, spo2 = NaN, state = '';
       try {
         const obj = JSON.parse(line);
@@ -1059,13 +1059,13 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
         state = String(obj.state ?? obj.State ?? '').toUpperCase();
       } catch (_) {}
       if (!Number.isFinite(hr) || !Number.isFinite(spo2)) {
-        const hrMatch = line.match(/(?:HR|heart\\s*rate|bpm)\\s*[:=,| ]+\\s*([\\d.]+)/i);
-        const oxMatch = line.match(/(?:SpO2|SpO₂|oxygen|O2)\\s*[:=,| ]+\\s*([\\d.]+)/i);
+        const hrMatch = line.match(/(?:HR|heart\s*rate|bpm)\s*[:=,| ]+\s*([\d.]+)/i);
+        const oxMatch = line.match(/(?:SpO2|SpO₂|oxygen|O2)\s*[:=,| ]+\s*([\d.]+)/i);
         if (hrMatch && oxMatch) {
           hr = Number(hrMatch[1]);
           spo2 = Number(oxMatch[1]);
         } else {
-          const csv = line.match(/^\\s*([\\d.]+)\\s*[,;]\\s*([\\d.]+)(?:\\s*[,;]\\s*([A-Z]+))?\\s*$/i);
+          const csv = line.match(/^\s*([\d.]+)\s*[,;]\s*([\d.]+)(?:\s*[,;]\s*([A-Z]+))?\s*$/i);
           if (csv) { hr = Number(csv[1]); spo2 = Number(csv[2]); state = String(csv[3] || '').toUpperCase(); }
         }
       }
