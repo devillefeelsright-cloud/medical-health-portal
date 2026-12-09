@@ -553,9 +553,9 @@ void publishLifeLinkVitals(float hr, float spo2, const String& state) {
   HTTPClient http;
   if (!http.begin(client, String("https://ntfy.sh/") + LIFELINK_TOPIC)) return;
   http.addHeader("Content-Type", "application/json");
-  String body = "{\\"hr\\":" + String(hr, 1) +
-                ",\\"spo2\\":" + String(spo2, 1) +
-                ",\\"state\\":\\"" + state + "\\"}";
+  String body = "{\"hr\":" + String(hr, 1) +
+                ",\"spo2\":" + String(spo2, 1) +
+                ",\"state\":\"" + state + "\"}";
   http.POST(body);
   http.end();
 }
