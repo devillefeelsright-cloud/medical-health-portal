@@ -538,32 +538,33 @@ HTTPServer(("0.0.0.0", 8000), LifeLinkHandler).serve_forever()</pre>
           </button>
         </div>
         <p class="text-xs text-slate-400">Your firmware already works out-of-the-box with <strong>Web Serial (USB)</strong> and <strong>ntfy.sh SOS</strong>. Add this function inside your 1-second report block in <code class="font-mono">loop()</code> to also stream continuous Wi-Fi vitals to the webpage:</p>
-        <pre id="espWifiSnippet" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-indigo-200 overflow-x-auto leading-relaxed">// Add these includes near the top of your ESP32 sketch:
+        <pre id="espWifiSnippet" class="bg-void border border-slate-800 rounded-xl p-3.5 text-[11px] font-mono text-indigo-200 overflow-x-auto leading-relaxed">// Your existing sketch already uses WiFi.h and has heartRate + spo2.
+// Add these includes near the top:
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 
 const char* LIFELINK_TOPIC = "lifelink-plus-sos-948271";
+unsigned long lastLifeLinkPost = 0;
 
-// Call this after your MAX30100 code has updated currentHR/currentSpO2.
-// Demo telemetry only: do not send real patient data through this public topic.
-void publishLifeLinkVitals(float hr, float spo2, const String& state) {
+void publishLifeLinkVitals(float hr, float oxygen) {
   if (WiFi.status() != WL_CONNECTED) return;
   WiFiClientSecure client;
-  client.setInsecure(); // Demo only; use certificate validation for production.
+  client.setInsecure(); // Demo only; not suitable for real patient data.
   HTTPClient http;
   if (!http.begin(client, String("https://ntfy.sh/") + LIFELINK_TOPIC)) return;
   http.addHeader("Content-Type", "application/json");
-  String body = "{\"hr\":" + String(hr, 1) +
-                ",\"spo2\":" + String(spo2, 1) +
-                ",\"state\":\"" + state + "\"}";
+  String body = "{\\"hr\\":" + String(hr, 1) +
+                ",\\"spo2\\":" + String(oxygen, 1) + "}";
   http.POST(body);
   http.end();
 }
 
-// In setup(), connect using your own Wi-Fi credentials:
-// WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-// In loop(), call publishLifeLinkVitals(currentHR, currentSpO2, "NORMAL")
-// after each fresh sensor reading (e.g. every 2-3 seconds).</pre>
+// In loop(), AFTER pox.update() and updating heartRate/spo2, add:
+// if (millis() - lastLifeLinkPost >= 3000) {
+//   lastLifeLinkPost = millis();
+//   publishLifeLinkVitals(heartRate, spo2);
+// }
+// Keep your existing WiFi.begin(WIFI_SSID, WIFI_PASSWORD) in setup().</pre>
       </div>
 
       <div class="flex justify-end pt-2">
@@ -1195,7 +1196,7 @@ void publishLifeLinkVitals(float hr, float spo2, const String& state) {
       if (ntfyEventSource) ntfyEventSource.close();
       setWifiButtonState('ESP32 Wi-Fi: Connecting...', false);
       ntfyEventSource = new EventSource('https://ntfy.sh/' + LIFELINK_TOPIC + '/sse');
-      ntfyEventSource.onopen = () => setWifiButtonState('ESP32 Wi-Fi: Listening', true);
+      ntfyEventSource.onopen = () => setWifiButtonState('Wi-Fi relay: Listening for ESP32', true);
       ntfyEventSource.onerror = () => setWifiButtonState('ESP32 Wi-Fi: Reconnecting...', false);
       ntfyEventSource.onmessage = (event) => {
         try {
@@ -1207,6 +1208,7 @@ void publishLifeLinkVitals(float hr, float spo2, const String& state) {
           const spo2 = Number(payload.spo2 ?? payload.SpO2 ?? payload.oxygen);
           if (!Number.isFinite(hr) || !Number.isFinite(spo2) || hr < 0 || hr > 250 || spo2 < 0 || spo2 > 100) return;
           telemetryMode = 'NTFY';
+          setWifiButtonState('ESP32 Wi-Fi: Receiving data', true);
           const state = ['NORMAL','EXERCISE','DANGER'].includes(String(payload.state).toUpperCase())
             ? String(payload.state).toUpperCase() : evaluateVitalState(hr, spo2);
           updateVitalsUI(hr, spo2, state, 'ESP32 Wi-Fi relay (ntfy)');
